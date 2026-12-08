@@ -7,7 +7,10 @@ import {
   applyPayment,
   reconcileDonation,
 } from "@/lib/payments/service";
-import { refundDonation } from "@/lib/payments/refunds";
+import {
+  reconcileRefundOperations,
+  refundDonation,
+} from "@/lib/payments/refunds";
 import { type ProviderPayment } from "@/lib/payments/domain";
 
 type Row = Record<string, unknown>;
@@ -43,6 +46,81 @@ function databaseDouble() {
       donation.creation_claimed_at = new Date().toISOString();
       return { data: true, error: null };
     }
+    if (name === "claim_checkout_creation") {
+      if (donation.creation_claimed_at) return { data: null, error: null };
+      donation.creation_claimed_at = new Date().toISOString();
+      donation.checkout_claim_token = args.p_claim_token;
+      return {
+        data: { recovering: Boolean(donation.checkout_submission_started_at) },
+        error: null,
+      };
+    }
+    if (name === "begin_checkout_submission") {
+      if (
+        donation.checkout_submission_started_at ||
+        donation.checkout_claim_token !== args.p_claim_token
+      )
+        return { data: false, error: null };
+      donation.checkout_submission_started_at = new Date().toISOString();
+      return { data: true, error: null };
+    }
+    if (name === "reserve_refund") {
+      const previous = tables.refund_operations.find(
+        (row) => row.idempotency_key === args.p_idempotency_key,
+      );
+      if (previous)
+        return {
+          data: { result: "existing", operation: { ...previous } },
+          error: null,
+        };
+      const tx = tables.payment_transactions.find(
+        (row) => row.provider_payment_id === args.p_payment_id,
+      );
+      const held = tables.refund_operations
+        .filter(
+          (row) =>
+            row.provider_payment_id === args.p_payment_id &&
+            !row.reflected_at &&
+            !["rejected", "failed"].includes(String(row.status)),
+        )
+        .reduce((sum, row) => sum + Number(row.amount_cents), 0);
+      if (
+        !tx ||
+        tx.status !== "approved" ||
+        Number(args.p_amount_cents) >
+          Number(tx.amount_cents) - Number(tx.refunded_cents) - held
+      )
+        return { data: { result: "balance" }, error: null };
+      const operation = {
+        idempotency_key: args.p_idempotency_key,
+        amount_cents: args.p_amount_cents,
+        donation_id: args.p_donation_id,
+        provider_payment_id: args.p_payment_id,
+        status: "requested",
+      };
+      tables.refund_operations.push(operation);
+      return {
+        data: { result: "reserved", operation: { ...operation } },
+        error: null,
+      };
+    }
+    if (
+      name === "claim_refund_submission" ||
+      name === "record_refund_observation"
+    ) {
+      const operation = tables.refund_operations.find(
+        (row) => row.idempotency_key === args.p_idempotency_key,
+      )!;
+      if (name === "claim_refund_submission") {
+        if (operation.submitted) return { data: false, error: null };
+        operation.submitted = true;
+      } else {
+        operation.provider_refund_id = args.p_refund_id;
+        operation.status = args.p_status;
+      }
+      return { data: true, error: null };
+    }
+    if (name === "mark_refunds_reflected") return { data: null, error: null };
     if (name === "expire_donation") return { data: null, error: null };
     if (name === "apply_provider_payment") {
       const existing = tables.payment_transactions.find(
@@ -64,6 +142,7 @@ function databaseDouble() {
   });
   const from = (table: string) => {
     const filters: [string, unknown][] = [];
+    const listFilters: [string, unknown[]][] = [];
     let mode = "select";
     let value: Row = {};
     const run = (single = false): Result => {
@@ -85,8 +164,10 @@ function databaseDouble() {
         });
         return { data: null, error: null };
       }
-      const rows = tables[table].filter((row) =>
-        filters.every(([key, filter]) => row[key] === filter),
+      const rows = tables[table].filter(
+        (row) =>
+          filters.every(([key, filter]) => row[key] === filter) &&
+          listFilters.every(([key, options]) => options.includes(row[key])),
       );
       if (mode === "update") rows.forEach((row) => Object.assign(row, value));
       return {
@@ -104,6 +185,13 @@ function databaseDouble() {
       },
       eq(key: string, filter: unknown) {
         filters.push([key, filter]);
+        return query;
+      },
+      in(key: string, options: unknown[]) {
+        listFilters.push([key, options]);
+        return query;
+      },
+      limit() {
         return query;
       },
       insert(row: Row) {
@@ -172,11 +260,16 @@ beforeEach(() => {
       results: [{ id: "1234" }],
       paging: { total: 1, limit: 50, offset: 0 },
     })),
-    createCheckout: vi.fn(async () => ({
-      preferenceId: "p1",
-      checkoutUrl: "https://www.mercadopago.com.br/checkout?pref_id=p1",
-      expiresAt: "2026-11-08T10:00:00Z",
-    })),
+    createCheckout: vi.fn(
+      async (_input, _id, _name, expiresAt, recovering, beforeSubmit) => {
+        if (!recovering) await beforeSubmit?.();
+        return {
+          preferenceId: "p1",
+          checkoutUrl: "https://www.mercadopago.com.br/checkout?pref_id=p1",
+          expiresAt,
+        };
+      },
+    ),
     refund: vi.fn<PaymentProvider["refund"]>(async (id, cents) => {
       payment.transaction_amount_refunded = cents / 100;
       payment.status = cents === 2500 ? "refunded" : "approved";
@@ -276,6 +369,71 @@ describe("orquestração de pagamentos", () => {
     expect(result.status).toBe("created");
     expect(provider.getPayment).not.toHaveBeenCalled();
   });
+  it("retoma checkout após falhas pré-envio sem marcar o POST", async () => {
+    const card = { ...input, method: "card", cpf: undefined };
+    vi.mocked(provider.verifyRecipient).mockRejectedValueOnce(
+      new Error("preflight"),
+    );
+    await expect(createDonation(card, state.db, provider)).rejects.toThrow(
+      "preflight",
+    );
+    expect(provider.createCheckout).not.toHaveBeenCalled();
+    vi.mocked(provider.createCheckout).mockRejectedValueOnce(
+      new Error("provider search failed"),
+    );
+    await expect(createDonation(card, state.db, provider)).rejects.toThrow();
+    expect(
+      state.tables.donations[0].checkout_submission_started_at,
+    ).toBeUndefined();
+    const result = await createDonation(card, state.db, provider);
+    expect(result.checkout_url).toContain("pref_id=p1");
+    expect(vi.mocked(provider.createCheckout).mock.lastCall?.[4]).toBe(false);
+  });
+  it("recupera somente a preferência existente quando a resposta ao POST é perdida", async () => {
+    const card = { ...input, method: "card", cpf: undefined };
+    vi.mocked(provider.createCheckout).mockImplementationOnce(
+      async (_request, _id, _name, _expires, _recovering, beforeSubmit) => {
+        await beforeSubmit?.();
+        throw new Error("response lost");
+      },
+    );
+    await expect(createDonation(card, state.db, provider)).rejects.toThrow();
+    expect(
+      state.tables.donations[0].checkout_submission_started_at,
+    ).toBeTruthy();
+    const result = await createDonation(card, state.db, provider);
+    expect(vi.mocked(provider.createCheckout).mock.lastCall?.[4]).toBe(true);
+    expect(result.checkout_url).toContain("pref_id=p1");
+  });
+  it("não faz dois envios de checkout simultâneos para a mesma intenção", async () => {
+    const card = { ...input, method: "card", cpf: undefined };
+    const original = provider.createCheckout;
+    let started!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(provider.createCheckout).mockImplementationOnce(
+      async (...args) => {
+        started();
+        await wait;
+        return original(...args);
+      },
+    );
+    const first = createDonation(card, state.db, provider);
+    await entered;
+    try {
+      await expect(createDonation(card, state.db, provider)).rejects.toThrow(
+        "processada",
+      );
+    } finally {
+      release();
+    }
+    expect((await first).checkout_url).toContain("pref_id=p1");
+  });
   it("rejeita associação fraudulenta antes de chamar RPC financeiro", async () => {
     const created = await createDonation(input, state.db, provider);
     const count = state.rpc.mock.calls.length;
@@ -311,6 +469,37 @@ describe("reembolso pelo processador", () => {
     await refundDonation(created.id, payload, campaignId, state.db, provider);
     expect(provider.refund).toHaveBeenCalledOnce();
     expect(state.tables.refund_operations).toHaveLength(1);
+  });
+  it("consulta reembolso pendente pelo ID sem reenviar os que não têm ID", async () => {
+    const created = await createDonation(input, state.db, provider);
+    payment.status = "approved";
+    payment.transaction_amount_refunded = 10;
+    state.tables.refund_operations.push(
+      {
+        donation_id: created.id,
+        provider_payment_id: "1234",
+        provider_refund_id: "567",
+        idempotency_key: "known",
+        amount_cents: 1000,
+        status: "pending",
+      },
+      {
+        donation_id: created.id,
+        provider_payment_id: "1234",
+        idempotency_key: "uncertain",
+        amount_cents: 1000,
+        status: "requested",
+      },
+    );
+    expect(
+      await reconcileRefundOperations(created.id, state.db, provider),
+    ).toEqual({ updated: 1, unresolved: 1 });
+    expect(state.tables.refund_operations.map((item) => item.status)).toEqual([
+      "approved",
+      "requested",
+    ]);
+    expect(provider.getRefund).toHaveBeenCalledWith("1234", "567");
+    expect(provider.refund).not.toHaveBeenCalled();
   });
   it("recusa reembolso maior que o saldo e chave reutilizada com outro valor", async () => {
     const created = await createDonation(input, state.db, provider);

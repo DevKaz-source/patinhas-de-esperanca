@@ -83,16 +83,24 @@ export function createProvider() {
       campaignName: string,
       expiresAt: string,
       recovering = false,
+      beforeSubmit?: () => Promise<void>,
     ) {
       // Preference creation is not a charge. Search before retrying an uncertain response rather than issuing another preference.
       const existing = await preference.search({
         options: { external_reference: donationId, limit: 10 },
       });
-      const found = existing.elements?.find(
+      const matches = existing.elements?.filter(
         (item) =>
           item.external_reference === donationId &&
           String(item.collector_id) === config.collectorId,
       );
+      if ((matches?.length ?? 0) > 1)
+        throw new PaymentError(
+          409,
+          "Mais de uma preferência encontrada. Este checkout precisa de revisão.",
+          "duplicate_preferences",
+        );
+      const found = matches?.[0];
       let result;
       if (found) result = await preference.get({ preferenceId: found.id });
       else {
@@ -103,6 +111,7 @@ export function createProvider() {
             "creation_uncertain",
           );
         const returnUrl = `${config.siteUrl}/obrigado?donation=${donationId}`;
+        await beforeSubmit?.();
         result = await preference.create({
           body: {
             items: [

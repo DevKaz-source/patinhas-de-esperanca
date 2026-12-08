@@ -7,6 +7,7 @@ import {
   hashToken,
   normalizePayment,
   PaymentError,
+  providerMoneyToCents,
   requestFingerprint,
   tokenMatches,
   type DonationInput,
@@ -78,6 +79,33 @@ export async function applyPayment(
   const normalized = normalizePayment(payment, donation, provider.config);
   const { data, error } = await db.rpc("apply_provider_payment", normalized);
   check(error);
+  // An exact successful refund ID and amount must appear in a payment snapshot whose
+  // reported total covers the individual refunds. Never infer identity from the aggregate.
+  const refunds = new Map<string, number>();
+  for (const item of payment.refunds ?? []) {
+    if (!item.id || !["approved", "completed"].includes(item.status ?? ""))
+      continue;
+    try {
+      const cents = providerMoneyToCents(item.amount);
+      if (cents > 0) refunds.set(String(item.id), cents);
+    } catch {
+      // An incomplete child resource cannot release a local reservation.
+    }
+  }
+  if (
+    refunds.size &&
+    [...refunds.values()].reduce((sum, value) => sum + value, 0) <=
+      normalized.p_refunded_cents
+  ) {
+    const { error: refundError } = await db.rpc("mark_refunds_reflected", {
+      p_payment_id: normalized.p_provider_payment_id,
+      p_refunds: [...refunds].map(([id, amount_cents]) => ({
+        id,
+        amount_cents,
+      })),
+    });
+    check(refundError);
+  }
   return { donationId, result: data };
 }
 
@@ -262,10 +290,17 @@ export async function createDonation(
       "A solicitação expirou. Inicie uma nova doação.",
       "expired",
     );
-  const { data: claimed, error: claimError } = await db.rpc(
-    "claim_donation_creation",
-    { p_donation_id: donation.id },
-  );
+  await provider.verifyRecipient();
+  const checkoutClaimToken = randomUUID();
+  const { data: claimed, error: claimError } =
+    input.method === "card"
+      ? await db.rpc("claim_checkout_creation", {
+          p_donation_id: donation.id,
+          p_claim_token: checkoutClaimToken,
+        })
+      : await db.rpc("claim_donation_creation", {
+          p_donation_id: donation.id,
+        });
   check(claimError);
   if (!claimed)
     throw new PaymentError(
@@ -274,7 +309,6 @@ export async function createDonation(
       "creation_in_progress",
     );
   try {
-    await provider.verifyRecipient();
     if (input.method === "pix")
       await initializePix(input, donation, String(campaign.name), db, provider);
     else {
@@ -283,7 +317,23 @@ export async function createDonation(
         donation.id,
         String(campaign.name),
         donation.expires_at,
-        Boolean(donation.creation_claimed_at),
+        Boolean(claimed.recovering),
+        async () => {
+          const { data: started, error: startError } = await db.rpc(
+            "begin_checkout_submission",
+            {
+              p_donation_id: donation.id,
+              p_claim_token: checkoutClaimToken,
+            },
+          );
+          check(startError);
+          if (!started)
+            throw new PaymentError(
+              409,
+              "A reserva desta solicitação não está mais ativa. Tente novamente.",
+              "creation_in_progress",
+            );
+        },
       );
       const { error: saveError } = await db
         .from("donations")
@@ -297,10 +347,17 @@ export async function createDonation(
       check(saveError);
     }
   } catch (error) {
-    await db
+    const failure = db
       .from("donations")
-      .update({ creation_error: true })
+      .update({
+        creation_error: true,
+        ...(input.method === "card" ? { creation_claimed_at: null } : {}),
+      })
       .eq("id", donation.id);
+    // Do not clear another request's lease; the POST marker is retained on an uncertain send.
+    await (input.method === "card"
+      ? failure.eq("checkout_claim_token", checkoutClaimToken)
+      : failure);
     // Never print provider errors: SDK errors may include payer data or credentials.
     console.error("payment_creation_failed", {
       donation_id: donation.id,

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { assertSameOrigin, rateLimit } from "@/lib/security";
+import { reconcileRefundOperations } from "@/lib/payments/refunds";
 import { reconcileDonation } from "@/lib/payments/service";
 import { paymentFailure, paymentJson } from "@/lib/payments/http";
 
@@ -18,7 +19,11 @@ export async function POST(
       .string()
       .uuid()
       .parse((await context.params).id);
-    return paymentJson(await reconcileDonation(id));
+    const donation = await reconcileDonation(id);
+    return paymentJson({
+      ...donation,
+      refunds: await reconcileRefundOperations(id),
+    });
   } catch (error) {
     return paymentFailure(error);
   }

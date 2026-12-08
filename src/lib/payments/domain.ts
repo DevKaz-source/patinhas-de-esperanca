@@ -127,6 +127,11 @@ export type ProviderPayment = {
   live_mode?: boolean;
   transaction_amount?: number | string;
   transaction_amount_refunded?: number | string;
+  refunds?: {
+    id?: number | string;
+    amount?: number | string;
+    status?: string;
+  }[];
   status?: string;
   status_detail?: string;
   date_last_updated?: string;
