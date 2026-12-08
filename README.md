@@ -29,7 +29,7 @@ npm run start
 - Seleção de valor, anonimato e consentimentos independentes para nome e valor. Apoiadores públicos somente mediante consentimento.
 - Pix individual com QR Code/copia e cola/expiração, quando habilitado na conta; Checkout Pro hospedado para cartão e meios disponíveis no Mercado Pago.
 - Webhook com verificação do SDK oficial, consulta ao pagamento, validação de valor/moeda/conta/ambiente/referência e aplicação financeira atômica.
-- Idempotência de criação e reembolso; tratamento de pendência, aprovação, recusa, expiração, cancelamento, reembolso parcial/integral e chargeback.
+- Idempotência de criação e reembolso; reserva transacional antes de pedir devolução; retomada pela operação original. A confirmação financeira ainda depende de consulta ao provedor.
 - Dashboard, gráfico de 30 dias, transações paginadas, filtros, CSV, reconciliação e solicitação de reembolso pelo provedor.
 - Supabase Auth, autorização `owner`/`editor`, cookies seguros, RLS, limites persistidos no banco, validação Zod, proteção de origem e auditoria.
 - Transparência, privacidade, compartilhamento, metadata/Open Graph com foto real, sitemap, robots, 404, loading, erros e notificações.
@@ -78,9 +78,9 @@ npm run test:e2e
 npm audit
 ```
 
-Os testes E2E usam Edge instalado por padrão neste Windows. Em outra máquina, instale Chromium (`npx playwright install chromium`) e configure `PLAYWRIGHT_CHANNEL=chromium`. Execute os E2E em ambiente **sem credenciais de campanha real**: eles verificam o estado inicial seguro. O Playwright inicia e encerra um servidor de teste quando necessário.
+Os testes E2E usam Edge por padrão. Em Linux, instale Chromium (`npx playwright install --with-deps chromium`) e configure `PLAYWRIGHT_CHANNEL=chromium`. Use `PLAYWRIGHT_PORT` para isolar execuções locais e `PLAYWRIGHT_EXECUTABLE_PATH` somente para apontar a um binário Chromium de teste já instalado. Execute os E2E em ambiente **sem credenciais de campanha real**: eles verificam o estado inicial seguro. O Playwright inicia e encerra um servidor de teste quando necessário.
 
-Os testes financeiros de integração usam PostgreSQL embutido (PGlite) e executam todas as migrations sem alterar o SQL. Auth/Storage hospedados e chamadas externas Mercado Pago precisam de homologação real. O SDK de pagamentos é verificado com respostas controladas nos testes, sem movimentar dinheiro. Detalhes e resultados estão em [VALIDACAO.md](docs/VALIDACAO.md).
+Os testes financeiros de integração usam PostgreSQL embutido (PGlite) e executam todas as migrations sem alterar o SQL. Auth/Storage hospedados e chamadas externas Mercado Pago precisam de homologação real. O SDK de pagamentos é verificado com respostas controladas nos testes, sem movimentar dinheiro. Detalhes e resultados estão em [VALIDACAO.md](docs/VALIDACAO.md). A pipeline Quality usa Node.js 24 LTS e também testa a reserva com duas conexões em PostgreSQL 16 descartável, sem credenciais da campanha.
 
 ## Publicar na Vercel
 

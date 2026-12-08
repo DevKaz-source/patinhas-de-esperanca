@@ -82,8 +82,8 @@ export async function applyPayment(
   // An exact successful refund ID and amount must appear in a payment snapshot whose
   // reported total covers the individual refunds. Never infer identity from the aggregate.
   const refunds = new Map<string, number>();
-  for (const item of payment.refunds ?? []) {
-    if (!item.id || !["approved", "completed"].includes(item.status ?? ""))
+  for (const item of Array.isArray(payment.refunds) ? payment.refunds : []) {
+    if (!item?.id || !["approved", "completed"].includes(item.status ?? ""))
       continue;
     try {
       const cents = providerMoneyToCents(item.amount);
