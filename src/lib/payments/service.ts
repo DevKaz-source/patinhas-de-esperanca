@@ -99,6 +99,7 @@ export async function applyPayment(
   ) {
     const { error: refundError } = await db.rpc("mark_refunds_reflected", {
       p_payment_id: normalized.p_provider_payment_id,
+      p_observed_refunded_cents: normalized.p_refunded_cents,
       p_refunds: [...refunds].map(([id, amount_cents]) => ({
         id,
         amount_cents,

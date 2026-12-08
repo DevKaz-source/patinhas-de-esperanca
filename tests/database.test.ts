@@ -139,12 +139,19 @@ describe("Reservas financeiras no PostgreSQL", () => {
       "select public.record_refund_observation($1,'refund-first','approved')",
       [keys[0]],
     );
+    const reflect = () =>
+      db.query(
+        "select public.mark_refunds_reflected('mp-test-1',3000,$1::jsonb)",
+        [JSON.stringify([{ id: "refund-first", amount_cents: 3000 }])],
+      );
+    await reflect();
+    expect(
+      (await db.query("select reflected_at from public.refund_operations"))
+        .rows,
+    ).toEqual([{ reflected_at: null }]);
     await apply("approved", "2026-11-07T10:01:00Z", 3000);
     expect(await reserve(keys[1], 2000)).toBe("balance");
-    await db.query(
-      "select public.mark_refunds_reflected('mp-test-1',$1::jsonb)",
-      [JSON.stringify([{ id: "refund-first", amount_cents: 3000 }])],
-    );
+    await reflect();
     expect(await reserve(keys[1], 2000)).toBe("reserved");
   });
   it("não permite ao owner chamar diretamente a RPC privilegiada de reserva", async () => {

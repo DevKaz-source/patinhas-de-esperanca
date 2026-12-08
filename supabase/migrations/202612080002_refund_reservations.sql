@@ -69,15 +69,25 @@ $$;
 revoke all on function public.reserve_refund(uuid,text,uuid,bigint,uuid),public.claim_refund_submission(uuid),public.record_refund_observation(uuid,text,text) from public,anon,authenticated;
 grant execute on function public.reserve_refund(uuid,text,uuid,bigint,uuid),public.claim_refund_submission(uuid),public.record_refund_observation(uuid,text,text) to service_role;
 
-create function public.mark_refunds_reflected(p_payment_id text,p_refunds jsonb)
-returns void language sql security definer set search_path = '' as $$
+create function public.mark_refunds_reflected(
+  p_payment_id text,p_observed_refunded_cents bigint,p_refunds jsonb
+) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended(p_payment_id,0));
+  -- apply_provider_payment can ignore a stale snapshot. Never release a hold unless
+  -- the persisted payment has caught up to the same authoritative aggregate.
+  if p_observed_refunded_cents is null or not exists(
+    select 1 from public.payment_transactions t
+    where t.provider_payment_id=p_payment_id and t.refunded_cents>=p_observed_refunded_cents
+  ) then return; end if;
   update public.refund_operations r set reflected_at=now()
   from jsonb_to_recordset(p_refunds) as verified(id text, amount_cents bigint)
   where r.provider_payment_id=p_payment_id and r.provider_refund_id=verified.id
     and r.amount_cents=verified.amount_cents and r.reflected_at is null;
+end;
 $$;
-revoke all on function public.mark_refunds_reflected(text,jsonb) from public,anon,authenticated;
-grant execute on function public.mark_refunds_reflected(text,jsonb) to service_role;
+revoke all on function public.mark_refunds_reflected(text,bigint,jsonb) from public,anon,authenticated;
+grant execute on function public.mark_refunds_reflected(text,bigint,jsonb) to service_role;
 
 create unique index audit_multiple_approved_payments_once on public.audit_logs(entity_id)
 where action='multiple_approved_payments' and entity_type='donations';
