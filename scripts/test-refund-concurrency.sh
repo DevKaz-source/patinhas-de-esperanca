@@ -4,7 +4,7 @@ set -euo pipefail
 # This script initializes an empty disposable database. Never accept a URI or remote host.
 export PGHOST=127.0.0.1 PGUSER=postgres PGDATABASE=patinhas_ci PGCONNECT_TIMEOUT=5
 : "${PGPORT:?Set the port of a disposable local PostgreSQL server}"
-unset PGSERVICE PGSERVICEFILE
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE
 psql_bin="${PSQL_BIN:-psql}"
 run() { "$psql_bin" -X -v ON_ERROR_STOP=1 -At "$@"; }
 cd "$(dirname "$0")/.."
