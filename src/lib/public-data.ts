@@ -63,7 +63,9 @@ export const getPublicCampaign = cache(
       const db = createPublicSupabase();
       const { data: campaign, error } = await db
         .from("campaigns")
-        .select("*")
+        .select(
+          "id,slug,name,animal_name,hero_title,summary,story,treatment_status,guardian_name,guardian_bio,contact_email,goal_cents,status,costs,social_links,thank_you_message,funds_usage,surplus_policy,processor_fee_note,privacy_contact,privacy_retention,og_title,og_description,show_donor_count",
+        )
         .eq("slug", process.env.CAMPAIGN_SLUG || "patinhas-de-esperanca")
         .in("status", ["active", "paused", "closed"])
         .maybeSingle();
@@ -72,21 +74,25 @@ export const getPublicCampaign = cache(
       const results = await Promise.all([
         db
           .from("campaign_media")
-          .select("*")
+          .select(
+            "id,campaign_id,kind,purpose,caption,alt,sort_order,is_cover,is_public,authorized,redacted",
+          )
           .eq("campaign_id", campaign.id)
           .eq("is_public", true)
           .eq("authorized", true)
           .order("sort_order"),
         db
           .from("campaign_updates")
-          .select("*")
+          .select("id,campaign_id,title,body,media_id,published_at")
           .eq("campaign_id", campaign.id)
           .not("published_at", "is", null)
           .lte("published_at", new Date().toISOString())
           .order("published_at", { ascending: false }),
         db
           .from("expenses")
-          .select("*,expense_documents(media_id)")
+          .select(
+            "id,campaign_id,title,category,amount_cents,paid_at,is_public,expense_documents(media_id)",
+          )
           .eq("campaign_id", campaign.id)
           .eq("is_public", true)
           .order("paid_at", { ascending: false }),

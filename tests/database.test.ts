@@ -186,14 +186,43 @@ describe("PostgreSQL migrations and RLS", () => {
   it("publishes only active content; hides drafts, private media and donor tables", async () => {
     await asRole("anon");
     expect(
-      (await db.query("select * from public.campaigns")).rows,
+      (await db.query("select id,name from public.campaigns")).rows,
     ).toHaveLength(1);
     expect(
-      (await db.query("select * from public.campaign_media")).rows,
+      (await db.query("select id,kind from public.campaign_media")).rows,
     ).toHaveLength(2);
+    await denied("select storage_path from public.campaign_media");
+    await denied(`select * from public.published_media_download('${imageId}')`);
     await denied("select * from public.donations");
     await denied("select * from public.payment_transactions");
     await denied("select * from public.audit_logs");
+  });
+
+  it("resolves storage paths only for published files on the service role", async () => {
+    await asRole("service_role");
+    expect(
+      (
+        await db.query("select * from public.published_media_download($1)", [
+          imageId,
+        ])
+      ).rows,
+    ).toEqual([
+      {
+        storage_path: "fixtures/photo.webp",
+        kind: "image",
+        purpose: "gallery",
+      },
+    ]);
+    await db.exec(
+      `update public.campaign_media set is_public=false where id='${receiptId}'`,
+    );
+    expect(
+      (
+        await db.query("select * from public.published_media_download($1)", [
+          receiptId,
+        ])
+      ).rows,
+    ).toEqual([]);
   });
 
   it("lets an editor edit content but excludes donor finances and authorization changes", async () => {
