@@ -40,15 +40,49 @@ const processed = {
   total_paid_amount: "25.00",
   transactions: { payments: [{ id: transactionId, status: "processed" }] },
 };
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 describe("Checkout Pro Orders em homologação", () => {
   it("retém o modo de teste e bloqueia tokens reais", () => {
     expect(() => createOrdersClient({ ...config, liveMode: true })).toThrow(
       "restrito",
     );
-    expect(() =>
-      createOrdersClient({ ...config, accessToken: "APP_USR-fixture" }),
-    ).toThrow("restrito");
+    expect(() => createOrdersClient({ ...config, accessToken: "invalid" })).toThrow(
+      "restrito",
+    );
+    vi.stubEnv("VERCEL_ENV", "production");
+    expect(() => createOrdersClient(config)).toThrow("restrito");
+  });
+  it.each([
+    { id: 9876, site_id: "MLB", tags: ["normal"] },
+    { id: 7777, site_id: "MLB", tags: ["test_user"] },
+    { id: 9876, site_id: "MLA", tags: ["test_user"] },
+  ])("impede criação com APP_USR sem identidade de teste esperada: %j", async (account) => {
+    const network = vi.fn().mockResolvedValue(Response.json(account));
+    vi.stubGlobal("fetch", network);
+    const lease = vi.fn();
+    await expect(
+      createOrdersClient({ ...config, accessToken: "APP_USR-fixture" }).createCheckout(
+        input, id, "Patinhas", new Date(Date.now() + 300000).toISOString(), false, lease,
+      ),
+    ).rejects.toMatchObject({ code: "orders_test_identity_unverified" });
+    expect(network).toHaveBeenCalledOnce();
+    expect(network.mock.calls[0][0]).toBe("https://api.mercadolibre.com/users/me");
+    expect(lease).not.toHaveBeenCalled();
+  });
+  it("aceita APP_USR somente com a conta de teste confirmada antes do POST", async () => {
+    const network = vi.fn()
+      .mockResolvedValueOnce(Response.json({ id: 9876, site_id: "MLB", tags: ["test_user"] }))
+      .mockResolvedValueOnce(Response.json(created));
+    vi.stubGlobal("fetch", network);
+    await expect(
+      createOrdersClient({ ...config, accessToken: "APP_USR-fixture" }).createCheckout(
+        input, id, "Patinhas", new Date(Date.now() + 300000).toISOString(),
+      ),
+    ).resolves.toMatchObject({ preferenceId: orderId });
+    expect(network.mock.calls.map(([url]) => url)).toEqual([
+      "https://api.mercadolibre.com/users/me",
+      "https://api.mercadopago.com/v1/orders",
+    ]);
   });
   it("cria um checkout hospedado, sem enviar cartão, e grava a intenção antes do POST", async () => {
     const lease = vi.fn().mockResolvedValue(undefined);

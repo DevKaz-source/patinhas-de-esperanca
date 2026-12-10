@@ -2,8 +2,10 @@
 
 O modo Orders é selecionado por `MERCADOPAGO_CHECKOUT_API=orders`; sem essa
 variável, o fluxo anterior continua inalterado. A implementação desta etapa
-recusa ambiente de produção, tokens sem prefixo `TEST-` e IDs de order que não
-sejam de teste. Não use credenciais reais para contornar uma eventual rejeição do
+recusa ambiente de produção e IDs de order que não sejam de teste. Para tokens
+`APP_USR-` (também usados nas credenciais de teste oficiais), verifica antes
+da transação se a conta autenticada tem o ID esperado, pertence ao Brasil e
+está marcada pelo provedor como `test_user`. Não use credenciais reais para contornar uma eventual rejeição do
 sandbox. O schema do banco é reaproveitado: `provider_preference_id` contém o ID
 da sessão de checkout, que nesta variante é o ID de Orders. Não há migração.
 

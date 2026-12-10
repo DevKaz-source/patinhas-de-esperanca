@@ -148,12 +148,41 @@ export function toProviderPayment(
 }
 
 export function createOrdersClient(config: Config) {
-  if (config.liveMode || !config.accessToken.startsWith("TEST-"))
+  const requiresSandboxIdentity = config.accessToken.startsWith("APP_USR-");
+  if (
+    config.liveMode ||
+    process.env.VERCEL_ENV === "production" ||
+    (!requiresSandboxIdentity && !config.accessToken.startsWith("TEST-"))
+  )
     throw new PaymentError(
       503,
       "Orders está restrito a credenciais de teste.",
       "orders_test_only",
     );
+  async function verifySandboxIdentity() {
+    if (!requiresSandboxIdentity) return;
+    const response = await fetch("https://api.mercadolibre.com/users/me", {
+      headers: { Authorization: `Bearer ${config.accessToken}`, Accept: "application/json" },
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(12_000),
+    });
+    const user = response.ok
+      ? ((await response.json()) as { id?: number | string; site_id?: string; tags?: unknown })
+      : null;
+    if (
+      !user ||
+      String(user.id) !== config.collectorId ||
+      user.site_id !== "MLB" ||
+      !Array.isArray(user.tags) ||
+      !user.tags.includes("test_user")
+    )
+      throw new PaymentError(
+        503,
+        "Não foi possível confirmar a conta de teste do Mercado Pago.",
+        "orders_test_identity_unverified",
+      );
+  }
   async function request<T>(
     path: string,
     body?: object,
@@ -184,7 +213,8 @@ export function createOrdersClient(config: Config) {
     return (await response.json()) as T;
   }
   async function get(id: string) {
-    if (!orderIdPattern.test(id)) inconsistent();
+    if (!orderIdPattern.test(id) || !id.startsWith("ORDTST")) inconsistent();
+    await verifySandboxIdentity();
     const result = await request<Order>(`/${id}`);
     validateOrder(result, config, id);
     return result;
@@ -254,6 +284,7 @@ export function createOrdersClient(config: Config) {
         );
       const total = decimal(input.amount_cents);
       const back = `${config.siteUrl}/obrigado?donation=${donationId}`;
+      await verifySandboxIdentity();
       await beforeSubmit?.();
       const result = await request<Order>(
         "",
