@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { createServiceSupabase } from "@/lib/supabase/service";
+import { orderIdPattern } from "./provider-ids";
 import { createProvider, type PaymentProvider } from "./provider";
 import {
   donationInputSchema,
@@ -24,6 +25,7 @@ export type DonationRow = {
   request_fingerprint: string;
   idempotency_key: string;
   checkout_url: string | null;
+  checkout_submission_started_at?: string | null;
   provider_preference_id: string | null;
   pix_code: string | null;
   pix_qr_base64: string | null;
@@ -75,6 +77,21 @@ export async function applyPayment(
       409,
       "A doação pertence a outro ambiente de pagamentos.",
       "environment_mismatch",
+    );
+  const isOrder = orderIdPattern.test(String(payment.id));
+  const savedId = donation.provider_preference_id;
+  if (
+    (isOrder &&
+      (donation.method !== "card" ||
+        (savedId
+          ? savedId !== payment.id
+          : !donation.checkout_submission_started_at))) ||
+    (!isOrder && savedId && orderIdPattern.test(savedId))
+  )
+    throw new PaymentError(
+      409,
+      "A transação não corresponde à order registrada da doação.",
+      "provider_mismatch",
     );
   const normalized = normalizePayment(payment, donation, provider.config);
   const { data, error } = await db.rpc("apply_provider_payment", normalized);
@@ -134,7 +151,12 @@ export async function reconcileDonation(
   );
   // Search discovers delayed checkout approvals even if every webhook was missed.
   // Known IDs are always fetched separately, including transactions older than the search API's window.
-  if (donation.method === "card" || ids.size === 0) {
+  const orderId = donation.provider_preference_id;
+  if (orderId && orderIdPattern.test(orderId)) ids.add(orderId);
+  else if (
+    !(provider.ordersEnabled && donation.method === "card" && !orderId) &&
+    (donation.method === "card" || ids.size === 0)
+  ) {
     let offset = 0;
     for (;;) {
       const page = await provider.searchPayments(id, offset);

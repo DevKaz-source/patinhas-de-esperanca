@@ -1,0 +1,37 @@
+# Checkout Pro Orders — homologação do Patinhas
+
+O modo Orders é selecionado por `MERCADOPAGO_CHECKOUT_API=orders`; sem essa
+variável, o fluxo anterior continua inalterado. A implementação desta etapa
+recusa ambiente de produção, tokens sem prefixo `TEST-` e IDs de order que não
+sejam de teste. Não use credenciais reais para contornar uma eventual rejeição do
+sandbox. O schema do banco é reaproveitado: `provider_preference_id` contém o ID
+da sessão de checkout, que nesta variante é o ID de Orders. Não há migração.
+
+## Configuração (somente Preview da branch devkaz/patinhas-saneamento)
+
+- Preserve as variáveis existentes do Supabase e o domínio fixo da branch.
+- `MERCADOPAGO_CHECKOUT_API=orders` e `MERCADOPAGO_ENVIRONMENT=test`.
+- Cadastre como **Sensitive** `MERCADOPAGO_ACCESS_TOKEN` (credencial de teste da
+  aplicação Orders) e `MERCADOPAGO_WEBHOOK_SECRET` (assinatura de teste).
+- `MERCADOPAGO_COLLECTOR_ID`: ID numérico do vendedor que a API retorna para
+  as credenciais utilizadas. Mantenha Pix direto desativado no primeiro teste.
+- No Mercado Pago, configure notificações de teste de **Orders** para a rota
+  `/api/webhooks/mercadopago` no domínio da homologação. Uma Vercel Preview
+  protegida por login não recebe o webhook diretamente: confirme o acesso
+  externo do provedor por uma via de homologação autorizada, sem desligar a
+  proteção do restante da aplicação e sem expor segredos em links públicos.
+- Faça novo deploy de Preview depois de salvar. Use os dados de teste oficiais.
+
+Valide: abrir checkout a partir da tela de doação; retorno pendente não deve
+contabilizar doação; pagamento de teste aprovado deve bater recebedor, referência
+e valor na consulta do servidor; repetir notificação não deve duplicar saldo;
+conciliação deve funcionar sem depender do redirect; verificar reembolso de
+teste e reflexo no painel. Confira inclusive recusas/timeout. Um POST de criação
+com resultado incerto fica retido para conciliação, sem criar uma segunda order
+automaticamente. A consulta de order não fornece taxas líquidas de liquidação;
+este modo não está pronto para contabilização em produção.
+
+Fontes: [criar order](https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-orders/create-order),
+[webhooks Orders](https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-orders/notifications),
+[status](https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-orders/payment-management/status/order-status)
+e [reembolso](https://www.mercadopago.com.br/developers/pt/reference/online-payments/checkout-pro/refund-order/post).

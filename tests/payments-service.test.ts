@@ -242,6 +242,7 @@ beforeEach(() => {
     },
   };
   provider = {
+    ordersEnabled: false,
     config: {
       collectorId: "9876",
       liveMode: false,

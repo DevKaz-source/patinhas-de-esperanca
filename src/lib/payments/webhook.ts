@@ -1,4 +1,5 @@
 import { WebhookSignatureValidator } from "mercadopago";
+import { orderIdPattern, paymentIdPattern } from "./provider-ids";
 import { PaymentError } from "./domain";
 
 export function verifyWebhook(
@@ -22,7 +23,7 @@ export function verifyWebhook(
   if (
     ids.length !== 1 ||
     !dataId ||
-    !/^\d{1,30}$/.test(dataId) ||
+    !paymentIdPattern.test(dataId) ||
     !requestId ||
     requestId.length > 200 ||
     !signature ||
@@ -57,6 +58,8 @@ export function verifyWebhook(
     throw new PaymentError(401, "Assinatura inválida.", "invalid_webhook");
   }
   const topic = bodyRecord.type ?? url.searchParams.get("type");
-  if (topic !== "payment") return null;
+  if (topic === "order" || topic === "orders_v2")
+    return orderIdPattern.test(dataId) ? dataId : null;
+  if (topic !== "payment" || orderIdPattern.test(dataId)) return null;
   return dataId;
 }

@@ -7,6 +7,7 @@ import {
   providerMoneyToCents,
 } from "./domain";
 import { createProvider, type PaymentProvider } from "./provider";
+import { paymentIdPattern } from "./provider-ids";
 import { applyPayment, findDonation } from "./service";
 
 // A final remainder can be below the minimum donation amount (for example R$ 0,50).
@@ -14,10 +15,7 @@ export const refundSchema = z
   .object({
     amount_cents: z.number().int().min(1).max(MAX_DONATION_CENTS),
     idempotency_key: z.string().uuid(),
-    payment_id: z
-      .string()
-      .regex(/^\d{1,30}$/)
-      .optional(),
+    payment_id: z.string().regex(paymentIdPattern).optional(),
   })
   .strict();
 export async function refundDonation(

@@ -6,6 +6,8 @@ import {
   Preference,
   User,
 } from "mercadopago";
+import { createOrdersClient } from "./orders";
+import { orderIdPattern } from "./provider-ids";
 import { paymentConfig } from "./config";
 import {
   PaymentError,
@@ -22,8 +24,13 @@ export function createProvider() {
   });
   const payment = new Payment(client);
   const preference = new Preference(client);
+  const orders =
+    process.env.MERCADOPAGO_CHECKOUT_API === "orders"
+      ? createOrdersClient(config)
+      : null;
   return {
     config,
+    ordersEnabled: Boolean(orders),
     async verifyRecipient() {
       const account = await new User(client).get();
       if (
@@ -36,7 +43,17 @@ export function createProvider() {
           "recipient_mismatch",
         );
     },
-    getPayment: (id: string) => payment.get({ id }) as Promise<ProviderPayment>,
+    getPayment: async (id: string): Promise<ProviderPayment> => {
+      if (!orderIdPattern.test(id))
+        return payment.get({ id }) as Promise<ProviderPayment>;
+      if (!orders)
+        throw new PaymentError(
+          503,
+          "Orders não está habilitado.",
+          "orders_disabled",
+        );
+      return orders.getPayment(id);
+    },
     async searchPayments(donationId: string, offset = 0) {
       return payment.search({
         options: {
@@ -85,6 +102,15 @@ export function createProvider() {
       recovering = false,
       beforeSubmit?: () => Promise<void>,
     ) {
+      if (orders)
+        return orders.createCheckout(
+          input,
+          donationId,
+          campaignName,
+          expiresAt,
+          recovering,
+          beforeSubmit,
+        );
       // Preference creation is not a charge. Search before retrying an uncertain response rather than issuing another preference.
       const existing = await preference.search({
         options: { external_reference: donationId, limit: 10 },
@@ -168,17 +194,41 @@ export function createProvider() {
         expiresAt: result.expiration_date_to ?? expiresAt,
       };
     },
-    refund: (paymentId: string, amountCents: number, idempotencyKey: string) =>
-      new PaymentRefund(client).create({
+    refund: async (
+      paymentId: string,
+      amountCents: number,
+      idempotencyKey: string,
+    ) => {
+      if (orderIdPattern.test(paymentId)) {
+        if (!orders)
+          throw new PaymentError(
+            503,
+            "Orders não está habilitado.",
+            "orders_disabled",
+          );
+        return orders.refund(paymentId, amountCents, idempotencyKey);
+      }
+      return new PaymentRefund(client).create({
         payment_id: paymentId,
         body: { amount: amountCents / 100 },
         requestOptions: { idempotencyKey },
-      }),
-    getRefund: (paymentId: string, refundId: string) =>
-      new PaymentRefund(client).get({
+      });
+    },
+    getRefund: async (paymentId: string, refundId: string) => {
+      if (orderIdPattern.test(paymentId)) {
+        if (!orders)
+          throw new PaymentError(
+            503,
+            "Orders não está habilitado.",
+            "orders_disabled",
+          );
+        return orders.getRefund(paymentId, refundId);
+      }
+      return new PaymentRefund(client).get({
         payment_id: paymentId,
         refund_id: refundId,
-      }),
+      });
+    },
   };
 }
 export type PaymentProvider = ReturnType<typeof createProvider>;
