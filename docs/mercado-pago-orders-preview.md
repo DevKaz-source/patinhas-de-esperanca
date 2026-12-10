@@ -37,3 +37,15 @@ Fontes: [criar order](https://www.mercadopago.com.br/developers/pt/docs/checkout
 [webhooks Orders](https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-orders/notifications),
 [status](https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-orders/payment-management/status/order-status)
 e [reembolso](https://www.mercadopago.com.br/developers/pt/reference/online-payments/checkout-pro/refund-order/post).
+
+## Receptor isolado de teste
+
+A função `patinhas-orders-test` é hospedada apenas no Supabase de homologação.
+Ela não concede acesso à Vercel e não usa o token de pagamento. Recebe apenas
+POST de Orders de teste, autentica a assinatura HMAC antes de ler o JSON e grava
+somente a order de teste na fila privada. Configure
+`PATINHAS_MP_TEST_WEBHOOK_SECRET` nos segredos da função, nunca no repositório.
+A ID sintética `ORDTST00000000000000000000000000` permite validar pelo simulador
+oficial sem gravar uma order fictícia. A versão Preview continua privada.
+O receptor apenas enfileira; a conciliação consulta o provedor de forma
+independente. A execução automática da conciliação não é garantida em Preview.
