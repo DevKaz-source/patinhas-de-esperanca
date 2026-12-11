@@ -30,7 +30,6 @@ export interface Campaign {
 export interface CampaignMedia {
   id: string;
   campaign_id: string;
-  storage_path: string;
   kind: "image" | "document";
   purpose: "gallery" | "document";
   caption: string;

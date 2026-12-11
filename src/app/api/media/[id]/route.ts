@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { createPublicSupabase } from "@/lib/supabase/public";
 import { createServiceSupabase } from "@/lib/supabase/service";
 import { getAdmin } from "@/lib/auth";
 import { AppError, safeError } from "@/lib/security";
@@ -13,12 +12,13 @@ export async function GET(
       .string()
       .uuid()
       .parse((await context.params).id);
-    const publicClient = createPublicSupabase();
-    let { data: media } = await publicClient
-      .from("campaign_media")
-      .select("storage_path,kind,purpose")
-      .eq("id", id)
-      .maybeSingle();
+    const service = createServiceSupabase();
+    const published = await service
+      .rpc("published_media_download", { p_id: id })
+      .maybeSingle<{ storage_path: string; kind: string; purpose: string }>();
+    if (published.error)
+      throw new AppError(502, "Arquivo temporariamente indisponível.");
+    let media = published.data;
     if (!media) {
       const admin = await getAdmin();
       if (admin) {
@@ -31,7 +31,6 @@ export async function GET(
       }
     }
     if (!media) throw new AppError(404, "Arquivo indisponível.");
-    const service = createServiceSupabase();
     const { data, error } = await service.storage
       .from("campaign-media")
       .createSignedUrl(

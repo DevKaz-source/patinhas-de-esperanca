@@ -1,12 +1,14 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { createServiceSupabase } from "@/lib/supabase/service";
+import { orderIdPattern } from "./provider-ids";
 import { createProvider, type PaymentProvider } from "./provider";
 import {
   donationInputSchema,
   hashToken,
   normalizePayment,
   PaymentError,
+  providerMoneyToCents,
   requestFingerprint,
   tokenMatches,
   type DonationInput,
@@ -23,6 +25,7 @@ export type DonationRow = {
   request_fingerprint: string;
   idempotency_key: string;
   checkout_url: string | null;
+  checkout_submission_started_at?: string | null;
   provider_preference_id: string | null;
   pix_code: string | null;
   pix_qr_base64: string | null;
@@ -75,9 +78,52 @@ export async function applyPayment(
       "A doação pertence a outro ambiente de pagamentos.",
       "environment_mismatch",
     );
+  const isOrder = orderIdPattern.test(String(payment.id));
+  const savedId = donation.provider_preference_id;
+  if (
+    (isOrder &&
+      (donation.method !== "card" ||
+        (savedId
+          ? savedId !== payment.id
+          : !donation.checkout_submission_started_at))) ||
+    (!isOrder && savedId && orderIdPattern.test(savedId))
+  )
+    throw new PaymentError(
+      409,
+      "A transação não corresponde à order registrada da doação.",
+      "provider_mismatch",
+    );
   const normalized = normalizePayment(payment, donation, provider.config);
   const { data, error } = await db.rpc("apply_provider_payment", normalized);
   check(error);
+  // An exact successful refund ID and amount must appear in a payment snapshot whose
+  // reported total covers the individual refunds. Never infer identity from the aggregate.
+  const refunds = new Map<string, number>();
+  for (const item of Array.isArray(payment.refunds) ? payment.refunds : []) {
+    if (!item?.id || !["approved", "completed"].includes(item.status ?? ""))
+      continue;
+    try {
+      const cents = providerMoneyToCents(item.amount);
+      if (cents > 0) refunds.set(String(item.id), cents);
+    } catch {
+      // An incomplete child resource cannot release a local reservation.
+    }
+  }
+  if (
+    refunds.size &&
+    [...refunds.values()].reduce((sum, value) => sum + value, 0) <=
+      normalized.p_refunded_cents
+  ) {
+    const { error: refundError } = await db.rpc("mark_refunds_reflected", {
+      p_payment_id: normalized.p_provider_payment_id,
+      p_observed_refunded_cents: normalized.p_refunded_cents,
+      p_refunds: [...refunds].map(([id, amount_cents]) => ({
+        id,
+        amount_cents,
+      })),
+    });
+    check(refundError);
+  }
   return { donationId, result: data };
 }
 
@@ -105,7 +151,12 @@ export async function reconcileDonation(
   );
   // Search discovers delayed checkout approvals even if every webhook was missed.
   // Known IDs are always fetched separately, including transactions older than the search API's window.
-  if (donation.method === "card" || ids.size === 0) {
+  const orderId = donation.provider_preference_id;
+  if (orderId && orderIdPattern.test(orderId)) ids.add(orderId);
+  else if (
+    !(provider.ordersEnabled && donation.method === "card" && !orderId) &&
+    (donation.method === "card" || ids.size === 0)
+  ) {
     let offset = 0;
     for (;;) {
       const page = await provider.searchPayments(id, offset);
@@ -262,10 +313,17 @@ export async function createDonation(
       "A solicitação expirou. Inicie uma nova doação.",
       "expired",
     );
-  const { data: claimed, error: claimError } = await db.rpc(
-    "claim_donation_creation",
-    { p_donation_id: donation.id },
-  );
+  await provider.verifyRecipient();
+  const checkoutClaimToken = randomUUID();
+  const { data: claimed, error: claimError } =
+    input.method === "card"
+      ? await db.rpc("claim_checkout_creation", {
+          p_donation_id: donation.id,
+          p_claim_token: checkoutClaimToken,
+        })
+      : await db.rpc("claim_donation_creation", {
+          p_donation_id: donation.id,
+        });
   check(claimError);
   if (!claimed)
     throw new PaymentError(
@@ -274,7 +332,6 @@ export async function createDonation(
       "creation_in_progress",
     );
   try {
-    await provider.verifyRecipient();
     if (input.method === "pix")
       await initializePix(input, donation, String(campaign.name), db, provider);
     else {
@@ -283,7 +340,23 @@ export async function createDonation(
         donation.id,
         String(campaign.name),
         donation.expires_at,
-        Boolean(donation.creation_claimed_at),
+        Boolean(claimed.recovering),
+        async () => {
+          const { data: started, error: startError } = await db.rpc(
+            "begin_checkout_submission",
+            {
+              p_donation_id: donation.id,
+              p_claim_token: checkoutClaimToken,
+            },
+          );
+          check(startError);
+          if (!started)
+            throw new PaymentError(
+              409,
+              "A reserva desta solicitação não está mais ativa. Tente novamente.",
+              "creation_in_progress",
+            );
+        },
       );
       const { error: saveError } = await db
         .from("donations")
@@ -297,10 +370,17 @@ export async function createDonation(
       check(saveError);
     }
   } catch (error) {
-    await db
+    const failure = db
       .from("donations")
-      .update({ creation_error: true })
+      .update({
+        creation_error: true,
+        ...(input.method === "card" ? { creation_claimed_at: null } : {}),
+      })
       .eq("id", donation.id);
+    // Do not clear another request's lease; the POST marker is retained on an uncertain send.
+    await (input.method === "card"
+      ? failure.eq("checkout_claim_token", checkoutClaimToken)
+      : failure);
     // Never print provider errors: SDK errors may include payer data or credentials.
     console.error("payment_creation_failed", {
       donation_id: donation.id,
