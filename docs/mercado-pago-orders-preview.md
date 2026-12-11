@@ -49,3 +49,18 @@ A ID sintética `ORDTST00000000000000000000000000` permite validar pelo simulado
 oficial sem gravar uma order fictícia. A versão Preview continua privada.
 O receptor apenas enfileira; a conciliação consulta o provedor de forma
 independente. A execução automática da conciliação não é garantida em Preview.
+
+### Confirmação automática da aprovação (somente homologação)
+
+O receptor isolado guarda o webhook antes de tentar atualizar a doação. No
+projeto Supabase de homologação, configure `PATINHAS_MP_TEST_ACCESS_TOKEN` e
+`PATINHAS_MP_TEST_COLLECTOR_ID` como secrets da Edge Function. Não use
+credenciais de produção. Com os dois configurados, a própria função confirma
+aprovações integrais, consultando a Orders API com a identidade do vendedor de
+teste e conferindo pedido, valor, moeda e doação registrada. Falhas retornam
+503 e mantêm o recibo na fila para retentativa. Estados não contemplados ficam
+na fila para a rotina de conciliação geral; o simulador continua sem escrever.
+
+Prova de integração: em um novo pedido de teste, não abra a página de retorno.
+Confirme que a notificação chegou e que a doação passou de pendente a aprovada
+(`live_mode=false`). Não trate o teste local como comprovação do provedor.
