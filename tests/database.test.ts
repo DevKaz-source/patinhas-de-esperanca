@@ -107,6 +107,74 @@ afterAll(async () => {
   await db.close();
 });
 
+describe("Reservas financeiras no PostgreSQL", () => {
+  it("retém o saldo de chaves distintas até refletir o reembolso confirmado", async () => {
+    await apply("approved", "2026-11-07T10:00:00Z");
+    await asRole("service_role");
+    const keys = [
+      "fe372180-c083-4960-ac4a-6651364b7300",
+      "76d9dd03-b987-4dbd-98d4-f7cab77b061b",
+    ];
+    const reserve = async (key: string, amount: number) =>
+      (
+        await db.query<{ result: { result: string } }>(
+          "select public.reserve_refund($1,'mp-test-1',$2,$3,$4) as result",
+          [donorId, key, amount, ownerId],
+        )
+      ).rows[0].result.result;
+    expect(await reserve(keys[0], 3000)).toBe("reserved");
+    expect(await reserve(keys[0], 3000)).toBe("existing");
+    expect(await reserve(keys[0], 2000)).toBe("conflict");
+    expect(await reserve(keys[1], 3000)).toBe("balance");
+    const claim = async () =>
+      (
+        await db.query<{ claimed: boolean }>(
+          "select public.claim_refund_submission($1) as claimed",
+          [keys[0]],
+        )
+      ).rows[0].claimed;
+    expect(await claim()).toBe(true);
+    expect(await claim()).toBe(false);
+    await db.query(
+      "select public.record_refund_observation($1,'refund-first','approved')",
+      [keys[0]],
+    );
+    const reflect = () =>
+      db.query(
+        "select public.mark_refunds_reflected('mp-test-1',3000,$1::jsonb)",
+        [JSON.stringify([{ id: "refund-first", amount_cents: 3000 }])],
+      );
+    await reflect();
+    expect(
+      (await db.query("select reflected_at from public.refund_operations"))
+        .rows,
+    ).toEqual([{ reflected_at: null }]);
+    await apply("approved", "2026-11-07T10:01:00Z", 3000);
+    expect(await reserve(keys[1], 2000)).toBe("balance");
+    await reflect();
+    expect(await reserve(keys[1], 2000)).toBe("reserved");
+  });
+  it("não permite ao owner chamar diretamente a RPC privilegiada de reserva", async () => {
+    await asRole("authenticated", ownerId);
+    await denied("select public.reserve_refund(null,null,null,null,null)");
+  });
+  it("emite um aviso único quando dois pagamentos da mesma intenção são aprovados", async () => {
+    await apply("approved", "2026-11-07T10:00:00Z", 0, 5000, "same-donation-1");
+    await apply("approved", "2026-11-07T10:01:00Z", 0, 5000, "same-donation-2");
+    await apply("approved", "2026-11-07T10:02:00Z", 0, 5000, "same-donation-3");
+    expect(
+      (
+        await db.query(
+          "select id from public.audit_logs where action='multiple_approved_payments'",
+        )
+      ).rows,
+    ).toHaveLength(1);
+    expect(
+      (await db.query("select id from public.payment_transactions")).rows,
+    ).toHaveLength(3);
+  });
+});
+
 describe("PostgreSQL migrations and RLS", () => {
   it("only exposes the explicitly public site settings key", async () => {
     await asRole("authenticated", ownerId);
@@ -125,14 +193,43 @@ describe("PostgreSQL migrations and RLS", () => {
   it("publishes only active content; hides drafts, private media and donor tables", async () => {
     await asRole("anon");
     expect(
-      (await db.query("select * from public.campaigns")).rows,
+      (await db.query("select id,name from public.campaigns")).rows,
     ).toHaveLength(1);
     expect(
-      (await db.query("select * from public.campaign_media")).rows,
+      (await db.query("select id,kind from public.campaign_media")).rows,
     ).toHaveLength(2);
+    await denied("select storage_path from public.campaign_media");
+    await denied(`select * from public.published_media_download('${imageId}')`);
     await denied("select * from public.donations");
     await denied("select * from public.payment_transactions");
     await denied("select * from public.audit_logs");
+  });
+
+  it("resolves storage paths only for published files on the service role", async () => {
+    await asRole("service_role");
+    expect(
+      (
+        await db.query("select * from public.published_media_download($1)", [
+          imageId,
+        ])
+      ).rows,
+    ).toEqual([
+      {
+        storage_path: "fixtures/photo.webp",
+        kind: "image",
+        purpose: "gallery",
+      },
+    ]);
+    await db.exec(
+      `update public.campaign_media set is_public=false where id='${receiptId}'`,
+    );
+    expect(
+      (
+        await db.query("select * from public.published_media_download($1)", [
+          receiptId,
+        ])
+      ).rows,
+    ).toEqual([]);
   });
 
   it("lets an editor edit content but excludes donor finances and authorization changes", async () => {

@@ -43,7 +43,8 @@ Pix e Checkout Pro podem ficar indisponíveis por configuração ou capacidade d
 | `expenses`, `expense_documents` | Despesas e comprovantes autorizados                                    |
 | `donations`                     | Intenção, consentimentos, ambiente e segredo de acompanhamento em hash |
 | `payment_transactions`          | Estado financeiro consultado do Mercado Pago                           |
-| `refund_operations`             | Controle de pedidos de reembolso e idempotência                        |
+| `refund_operations`             | Idempotência, reservas e estado separado da devolução                  |
+| `payment_webhook_queue`         | IDs de Webhooks autenticados, isolados por ambiente, para retentativa  |
 | `admin_users`                   | Lista explícita de usuários autorizados e papéis                       |
 | `audit_logs`                    | Histórico editorial, financeiro e de exportação                        |
 | `site_settings`                 | Textos públicos e configurações restritas                              |
@@ -55,4 +56,12 @@ Os arquivos de `supabase/migrations` são a fonte de verdade para colunas, índi
 
 Sem credenciais ou conteúdo publicado, o site apresenta um estado de preparação com doações bloqueadas. Falha de consulta produz indisponibilidade explícita. Valores, fotos e documentos de exemplo existem somente nos testes automatizados.
 
-O agendamento diário é uma recuperação adicional de notificações perdidas; o volume pode exigir maior frequência/capacidade. O painel editorial carrega até 500 itens por categoria e o CSV até 1.000 transações por página. Não há fila externa, analytics, serviço de email próprio nem dependência adicional paga. Veja [deploy.md](deploy.md) para operação, limites e manutenção.
+O agendamento diário é uma recuperação adicional de notificações perdidas; o volume pode exigir maior frequência/capacidade. O painel editorial carrega até 500 itens por categoria e o CSV até 1.000 transações por página. A fila de notificações é persistida no PostgreSQL; não há serviço de fila externo, analytics, serviço de email próprio nem dependência adicional paga. Veja [deploy.md](deploy.md) para operação, limites e manutenção.
+
+## Recuperação financeira
+
+Checkout Pro guarda separadamente o lease da criação e o primeiro ponto em que o POST pode ter sido enviado. A verificação do recebedor e a busca de preferências ocorrem antes desse marco. Depois de interrupção em envio incerto, somente uma preferência encontrada pela referência e pelo recebedor pode ser reaproveitada; não se presume que a Preferences API deduplica uma nova criação. Uma falha entre marcar o envio no banco e iniciar o POST também é tratada como incerta.
+
+Reembolsos serializam reservas por pagamento no mesmo advisory lock da conciliação. A decisão subtrai o total já reembolsado confirmado e os pedidos não refletidos. IDs e valores exatos em uma leitura financeira atualizada ou rejeição final comprovada são necessários para liberar a reserva. O estado do pedido não altera o saldo por si só. A conciliação não associa devoluções por semelhança de valor.
+
+Webhooks autenticados guardam só o ID do pagamento, ambiente e metadados da fila antes do HTTP 200. O tratamento imediato após a resposta e a tentativa agendada consultam o recurso oficial; a versão do recibo impede um trabalhador de apagar uma notificação mais recente. Duplicatas de pagamento confirmadas para uma mesma intenção são sinalizadas na auditoria, não descartadas automaticamente do total.

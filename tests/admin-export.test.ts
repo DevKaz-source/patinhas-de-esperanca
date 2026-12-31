@@ -1,8 +1,12 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/admin/donations/route";
 import { AppError } from "@/lib/security";
 
-const mocked = vi.hoisted(() => ({ admin: vi.fn(), insert: vi.fn() }));
+const mocked = vi.hoisted(() => ({
+  admin: vi.fn(),
+  insert: vi.fn(),
+  envFilter: vi.fn(),
+}));
 vi.mock("@/lib/auth", () => ({ requireAdmin: mocked.admin }));
 vi.mock("@/lib/supabase/service", () => ({
   createServiceSupabase: () => ({ from: () => ({ insert: mocked.insert }) }),
@@ -15,6 +19,8 @@ vi.mock("@/lib/security", async (importOriginal) => ({
 const request = () =>
   new Request("https://campaign.example/api/admin/donations?format=csv");
 beforeEach(() => {
+  vi.stubEnv("MERCADOPAGO_ENVIRONMENT", "test");
+  mocked.envFilter.mockClear();
   mocked.insert.mockReset().mockImplementation(async (row) => ({
     error:
       typeof row.entity_id === "string" && row.entity_id.length
@@ -26,27 +32,34 @@ beforeEach(() => {
     supabase: {
       from: () => ({
         select: () => ({
-          order: () => ({
-            range: async () => ({
-              error: null,
-              count: 1,
-              data: [
-                {
-                  id: "donation",
-                  live_mode: false,
-                  amount_cents: 2500,
-                  donor_name: "=FORMULA()",
-                  donor_email: "fixture@example.invalid",
-                  payment_transactions: [{ provider_payment_id: "123" }],
-                },
-              ],
-            }),
-          }),
+          eq: (field: string, value: boolean) => {
+            mocked.envFilter(field, value);
+            return {
+              order: () => ({
+                range: async () => ({
+                  error: null,
+                  count: 1,
+                  data: [
+                    {
+                      id: "donation",
+                      live_mode: false,
+                      amount_cents: 2500,
+                      donor_name: "=FORMULA()",
+                      donor_email: "fixture@example.invalid",
+                      payment_transactions: [{ provider_payment_id: "123" }],
+                    },
+                  ],
+                }),
+              }),
+            };
+          },
         }),
       }),
     },
   });
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 it("exports an audited CSV compatible with the non-null audit entity and distinguishes test payments", async () => {
   const result = await GET(request());
@@ -61,9 +74,17 @@ it("exports an audited CSV compatible with the non-null audit entity and disting
     expect.objectContaining({
       entity_id: "export:page:1",
       action: "donations.export",
-      details: { count: 1, page: 0 },
+      details: { count: 1, page: 0, live_mode: false },
     }),
   );
+});
+
+it("filters both the API and CSV to the server's configured environment", async () => {
+  await GET(new Request("https://campaign.example/api/admin/donations"));
+  expect(mocked.envFilter).toHaveBeenLastCalledWith("live_mode", false);
+  vi.stubEnv("MERCADOPAGO_ENVIRONMENT", "production");
+  await GET(request());
+  expect(mocked.envFilter).toHaveBeenLastCalledWith("live_mode", true);
 });
 
 it("does not expose donor exports when audit storage fails", async () => {

@@ -1638,6 +1638,40 @@ function DonationRow({
 }) {
   const [busy, setBusy] = useState(false);
   const [refund, setRefund] = useState("");
+  const [openRefunds, setOpenRefunds] = useState<
+    | {
+        id: string;
+        amount_cents: number;
+        status: string;
+        provider_refund_id: string | null;
+        needs_review: boolean;
+      }[]
+    | null
+  >(null);
+  const refundUrl = `/api/admin/donations/${item.id}/refund`;
+  async function loadOpenRefunds() {
+    const result = await api(refundUrl, undefined, "GET");
+    setOpenRefunds(result.operations);
+  }
+  async function resumeRefund(id: string, canSend: boolean) {
+    if (
+      canSend &&
+      !window.confirm(
+        "Retomar esta solicitação de reembolso com a chave original?",
+      )
+    )
+      return;
+    setBusy(true);
+    await operation(async () => {
+      try {
+        await api(refundUrl, { resume_operation_id: id });
+        await refresh();
+      } finally {
+        await loadOpenRefunds();
+      }
+    }, "Operação de reembolso consultada.");
+    setBusy(false);
+  }
   const [paymentId, setPaymentId] = useState(
     item.payment_transactions.find((payment) => payment.status === "approved")
       ?.provider_payment_id ?? "",
@@ -1660,6 +1694,7 @@ function DonationRow({
     await operation(async () => {
       await api(`/api/admin/donations/${item.id}/reconcile`, {});
       await refresh();
+      await loadOpenRefunds();
     }, "Consulta ao provedor concluída.");
     setBusy(false);
   }
@@ -1687,15 +1722,19 @@ function DonationRow({
       const storageKey = `admin-refund:${item.id}:${selectedPaymentId}:${amount}`;
       const key = sessionStorage.getItem(storageKey) || crypto.randomUUID();
       sessionStorage.setItem(storageKey, key);
-      const result = await api(`/api/admin/donations/${item.id}/refund`, {
-        amount_cents: amount,
-        idempotency_key: key,
-        payment_id: selectedPaymentId,
-      });
-      await refresh();
-      setRefund("");
-      if (["approved", "completed"].includes(result.status))
-        sessionStorage.removeItem(storageKey);
+      try {
+        const result = await api(refundUrl, {
+          amount_cents: amount,
+          idempotency_key: key,
+          payment_id: selectedPaymentId,
+        });
+        await refresh();
+        setRefund("");
+        if (["approved", "completed"].includes(result.status))
+          sessionStorage.removeItem(storageKey);
+      } finally {
+        await loadOpenRefunds();
+      }
     }, "Reembolso enviado ao processador. Confira o status atualizado.");
     setBusy(false);
   }
@@ -1764,6 +1803,52 @@ function DonationRow({
             consultar tentativas no provedor.
           </p>
         )}
+        <button
+          type="button"
+          className="button button-secondary mt-4 text-xs"
+          disabled={busy}
+          onClick={() =>
+            void operation(
+              loadOpenRefunds,
+              "Operações de reembolso carregadas.",
+            )
+          }
+        >
+          Ver operações pendentes de reembolso
+        </button>
+        {openRefunds?.length === 0 && (
+          <p className="mt-3 text-xs">Nenhuma operação pendente.</p>
+        )}
+        {openRefunds?.map((refund) => (
+          <div
+            className="mt-3 rounded-xl bg-[#f7f8f4] p-3 text-xs"
+            key={refund.id}
+          >
+            <p>
+              {formatMoney(Number(refund.amount_cents))} · Estado do reembolso:{" "}
+              {refund.status}
+            </p>
+            {refund.needs_review ? (
+              <p className="mt-2">
+                Envio ainda não confirmado. Verifique no Mercado Pago e não
+                solicite outro reembolso.
+              </p>
+            ) : (
+              <button
+                type="button"
+                className="button button-secondary mt-2 text-xs"
+                disabled={busy}
+                onClick={() =>
+                  void resumeRefund(refund.id, !refund.provider_refund_id)
+                }
+              >
+                {refund.provider_refund_id
+                  ? "Consultar reembolso"
+                  : "Retomar solicitação original"}
+              </button>
+            )}
+          </div>
+        ))}
         {refundable.length > 0 && (
           <form
             className="mt-5 grid items-end gap-3 sm:grid-cols-[1fr_150px_auto]"

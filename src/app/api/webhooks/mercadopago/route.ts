@@ -1,6 +1,7 @@
+import { after } from "next/server";
 import { paymentConfig } from "@/lib/payments/config";
 import { createProvider } from "@/lib/payments/provider";
-import { applyPayment } from "@/lib/payments/service";
+import { enqueueWebhook, processWebhook } from "@/lib/payments/webhook-queue";
 import {
   paymentFailure,
   paymentJson,
@@ -21,15 +22,17 @@ export async function POST(request: Request) {
     );
     if (!id) return paymentJson({ received: true, ignored: true });
     const provider = createProvider();
-    await applyPayment(await provider.getPayment(id), undefined, provider);
+    const receipt = await enqueueWebhook(id, config.liveMode);
+    after(async () => {
+      try {
+        await processWebhook(receipt, provider);
+      } catch {
+        // The receipt was persisted before acknowledgement and remains available to the cron.
+        console.error("payment_webhook_background_failed");
+      }
+    });
     return paymentJson({ received: true });
   } catch (error) {
-    // Other legitimate payments belonging to the same receiver are outside this campaign.
-    if (
-      error instanceof PaymentError &&
-      ["not_found", "unrelated_payment"].includes(error.code)
-    )
-      return paymentJson({ received: true, ignored: true });
     console.error("payment_webhook_failed", {
       code:
         error instanceof PaymentError ? error.code : "provider_request_failed",

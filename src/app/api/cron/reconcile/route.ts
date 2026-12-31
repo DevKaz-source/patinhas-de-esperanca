@@ -1,5 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServiceSupabase } from "@/lib/supabase/service";
+import { processDueWebhooks } from "@/lib/payments/webhook-queue";
+import { reconcileRefundOperations } from "@/lib/payments/refunds";
 import { reconcileDonation } from "@/lib/payments/service";
 import { createProvider } from "@/lib/payments/provider";
 import { paymentFailure, paymentJson } from "@/lib/payments/http";
@@ -21,6 +23,7 @@ export async function GET(request: Request) {
       throw new PaymentError(401, "Não autorizado.", "unauthorized");
     const db = createServiceSupabase();
     const provider = createProvider();
+    const webhooks = await processDueWebhooks(provider, db);
     // Oldest checked rows first: every donation, including approved/refunded, is eventually revisited.
     const { data, error } = await db
       .from("donations")
@@ -43,11 +46,21 @@ export async function GET(request: Request) {
     const started = Date.now();
     let reconciled = 0;
     let failed = 0;
+    let refundsReconciled = 0;
+    let refundsUnresolved = 0;
     for (const donation of data ?? []) {
       if (Date.now() - started > 220_000) break;
       try {
         await reconcileDonation(donation.id, db, provider);
         reconciled++;
+        if (Date.now() - started > 200_000) continue;
+        const refunds = await reconcileRefundOperations(
+          donation.id,
+          db,
+          provider,
+        );
+        refundsReconciled += refunds.updated;
+        refundsUnresolved += refunds.unresolved;
       } catch (error) {
         failed++;
         console.error("scheduled_reconciliation_failed", {
@@ -65,7 +78,14 @@ export async function GET(request: Request) {
       }
     }
     return paymentJson(
-      { reconciled, failed, selected: data?.length ?? 0 },
+      {
+        reconciled,
+        failed,
+        refundsReconciled,
+        refundsUnresolved,
+        selected: data?.length ?? 0,
+        webhooks,
+      },
       failed ? 207 : 200,
     );
   } catch (error) {

@@ -14,7 +14,7 @@ O owner pode editar os títulos e introduções das seções em **Campanha → T
 
 Escolha a finalidade **Documentos veterinários ou comprovantes** ao enviar recibos em imagem. PDFs são classificados assim automaticamente. Fotos com essa finalidade não aparecem na galeria do animal nem podem ser capa. A publicação de qualquer documento, inclusive JPEG/PNG/WebP, exige confirmação de revisão dos dados pessoais.
 
-O dashboard e o gráfico somam apenas pagamentos reais (`live_mode=true`). A listagem identifica transações de teste com **TESTE**, sem adicioná-las aos totais. Não converta uma doação de teste para produção por SQL.
+O dashboard e o gráfico somam apenas pagamentos reais (`live_mode=true`). A listagem e o CSV são limitados ao ambiente configurado no servidor; operações de teste exibem **TESTE** e nunca entram nos totais. Não converta uma doação de teste para produção por SQL.
 
 ## Arquivos
 
@@ -36,6 +36,6 @@ Nenhum editor ou responsável pode confirmar pagamentos por edição de campo. A
 
 ## Limites operacionais
 
-O painel editorial carrega até 500 mídias, 500 atualizações e 500 despesas por campanha, suficiente para a campanha individual prevista. Antes de ultrapassar esse volume, implemente paginação editorial. Doações e CSV já são paginados. A administração usa sessão por cookies, proteção de origem e limites persistidos no banco. A autenticação de dois fatores não está exposta no painel desta versão; gerencie política de senha, recuperação e acesso das contas no Supabase Auth.
+O painel editorial carrega até 500 mídias, 500 atualizações e 500 despesas por campanha, suficiente para a campanha individual prevista. Antes de ultrapassar esse volume, implemente paginação editorial. Doações e CSV já são paginados. A administração usa sessão por cookies, proteção de origem e limites persistidos no banco. A autenticação de dois fatores não está exposta no painel desta versão. Siga a [homologação de segurança](security-hardening.md) antes de habilitar operações financeiras reais.
 
 Documentação oficial consultada: [login com senha](https://supabase.com/docs/reference/javascript/auth-signinwithpassword), [logout](https://supabase.com/docs/reference/javascript/auth-signout), [URLs assinadas e download](https://supabase.com/docs/reference/javascript/file-buckets-createsignedurl), [buckets privados](https://supabase.com/docs/guides/storage/buckets/fundamentals).

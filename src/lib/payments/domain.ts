@@ -1,3 +1,4 @@
+import { paymentIdPattern } from "./provider-ids";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
@@ -127,6 +128,11 @@ export type ProviderPayment = {
   live_mode?: boolean;
   transaction_amount?: number | string;
   transaction_amount_refunded?: number | string;
+  refunds?: {
+    id?: number | string;
+    amount?: number | string;
+    status?: string;
+  }[];
   status?: string;
   status_detail?: string;
   date_last_updated?: string;
@@ -159,7 +165,7 @@ export function normalizePayment(
 ) {
   if (
     !payment.id ||
-    !/^\d+$/.test(String(payment.id)) ||
+    !paymentIdPattern.test(String(payment.id)) ||
     (typeof payment.id === "number" && !Number.isSafeInteger(payment.id))
   )
     throw new PaymentError(

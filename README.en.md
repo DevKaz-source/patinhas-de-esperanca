@@ -6,7 +6,7 @@ A veterinary fundraising platform built with Next.js App Router, TypeScript, Tai
 
 **The code runs locally without credentials in its configuration state. It does not invent donations, diagnoses, people or photographs. No real payment was made for this delivery.** Publishing an actual campaign requires genuine campaign information and provider validation in the authorized account.
 
-Portfolio project · **Voiden**. The published version must not be mistaken for an enabled real campaign.
+Portfolio project · **Voiden**. This branch is for external validation: the Orders integration was previously validated in an isolated test environment, with no real charge. Actual campaign activation requires authorization and genuine campaign information. See [Orders preview validation](docs/mercado-pago-orders-preview.md).
 
 ## Run locally
 
@@ -33,7 +33,7 @@ npm run start
 - Donation amount, anonymity, and separate consent for showing donor name and amount. Public supporter names require consent.
 - Individual Pix QR code, copy-and-paste code and expiration when enabled, plus hosted Checkout Pro for card and available Mercado Pago methods.
 - Official-SDK webhook verification, payment lookup, amount/currency/account/environment/reference checks and atomic financial updates.
-- Creation and refund idempotency; pending, approved, rejected, expired, canceled, partial/full refund and chargeback handling.
+- Creation and refund idempotency; transactional refund reservation prior to the provider call, resumption of the original operation, and provider lookup for financial confirmation.
 - Admin dashboard, 30-day chart, paginated transactions, filters, CSV, reconciliation and provider refund requests.
 - Supabase Auth, `owner`/`editor` roles, secure cookies, RLS, persisted database limits, Zod validation, origin protection and audit trail.
 - Transparency, privacy, sharing, metadata/Open Graph with an authorized real photo, sitemap, robots, 404, loading, error and notification states.
@@ -82,9 +82,9 @@ npm run test:e2e
 npm audit
 ```
 
-The Windows E2E configuration uses Edge by default. Elsewhere install Chromium (`npx playwright install chromium`) and set `PLAYWRIGHT_CHANNEL=chromium`. Run E2E tests **without real campaign credentials**: they verify the safe initial state. Playwright starts and stops the test server when needed.
+The E2E configuration uses Edge by default. On Linux, install Chromium (`npx playwright install --with-deps chromium`) and set `PLAYWRIGHT_CHANNEL=chromium`. Set `PLAYWRIGHT_PORT` for isolated local runs and `PLAYWRIGHT_EXECUTABLE_PATH` only for an installed test browser. Run E2E tests **without real campaign credentials**. Playwright starts and stops the test server as needed.
 
-Financial integration tests use embedded PostgreSQL (PGlite) and apply all migrations unchanged. Hosted Auth/Storage and external Mercado Pago calls require authorized external validation. The payments SDK is tested with controlled responses and without moving money. See [VALIDACAO.md](docs/VALIDACAO.md) for details.
+Financial integration tests use embedded PostgreSQL (PGlite) and apply all migrations unchanged. Hosted Auth/Storage and external Mercado Pago calls require authorized external validation. The payments SDK is tested with controlled responses and without moving money. See [VALIDACAO.md](docs/VALIDACAO.md) for details. The Quality workflow uses Node.js 24 LTS and tests refund reservation with two connections to a disposable PostgreSQL 16 instance, without campaign credentials.
 
 ## Deploy to Vercel
 

@@ -1,4 +1,28 @@
-# Relatório de validação — 7 de novembro de 2026
+# Relatório de validação
+
+## Saneamento técnico — 8 de dezembro de 2026
+
+Execução local em Linux, Node.js **24.22.3 LTS**, npm **11.21.3**, Chromium **158.0.8127.0** instalado à parte e PostgreSQL nativo **16.2** descartável. Não houve tráfego financeiro nem uso de credenciais de produção.
+
+| Verificação                                        | Base `e71af71`                                                | Branch de saneamento                                                                                               |
+| -------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Lint, TypeScript e build Next.js                   | Passaram                                                      | Passaram                                                                                                           |
+| Vitest, incl. migrações e RLS em PGlite            | 127/127 em 11 arquivos                                        | 138/138 em 12 arquivos                                                                                             |
+| Playwright desktop e mobile 360 px                 | 20/20                                                         | 20/20                                                                                                              |
+| Contenção de reembolso em duas conexões PostgreSQL | A operação não tinha reserva atômica                          | Passou: a segunda conexão bloqueou no lock e recebeu saldo insuficiente; a chave original retornou a mesma reserva |
+| `npm audit`                                        | 2 alertas: 1 crítico em `cross-spawn` e 1 alto em `minimatch` | 0 alertas, tanto na árvore completa quanto com `--omit=dev`                                                        |
+
+Evidência E2E: o download da distribuição padrão do Playwright foi bloqueado neste executor (HTTP 403), então as duas revisões usaram o mesmo Chromium 158 local, em portas isoladas, sem modificar a aplicação da base. A CI usa sua instalação normal do Playwright. A verificação native usa `PGPORT=<porta> bash scripts/test-refund-concurrency.sh` com um banco local vazio chamado `patinhas_ci`. Os testes de recuperação do provedor usam respostas sintéticas; os testes de contenção exercitam transações reais do PostgreSQL.
+
+### Limites e próximo marco
+
+- O case pode mostrar o fluxo e as evidências locais em **prévia inativa** com dados sintéticos identificados. Não apresentar a campanha como pronta para receber doações.
+- O CI foi configurado para PR/main. O resultado remoto depende da execução no GitHub; os resultados acima são locais.
+- Sem homologação externa: falta confirmar a conta recebedora, a visibilidade por referência após falha no POST, as respostas Pix/refund e seus IDs, a janela de retentativa, o prazo e as reentregas de Webhooks e o Auth/Storage em projetos de teste separados.
+- Incertezas financeiras não vencem por conveniência. Se o provedor não mostrar o ID exato no pagamento, mantenha a reserva até revisar; não troque de chave e não instrua nova devolução. Conferir resultados e idade da fila antes de operar.
+- Aplicar código e migrations coordenadamente em homologação. Em caso de rollback, desabilitar novas operações financeiras antes de voltar a uma versão sem as reservas; não apagar fila, registros financeiros ou migrations aplicadas. CSP sem inline e MFA em operações financeiras ainda exigem as etapas documentadas em [security-hardening.md](security-hardening.md).
+
+## Histórico — 7 de novembro de 2026
 
 ## Resultado local
 
@@ -48,7 +72,7 @@ Os testes de navegador verificam páginas essenciais, estados de configuração,
 
 ## Pendências para liberar a campanha
 
-1. Configurar Supabase, aplicar as quatro migrations e cadastrar a administradora autorizada.
+1. Configurar Supabase, aplicar todas as migrations em ordem e cadastrar a administradora autorizada.
 2. Preencher as variáveis de [.env.example](../.env.example) com os valores das contas e o domínio HTTPS final.
 3. Completar dados, custos, identificação, contato, políticas, fotografias e documentos verdadeiros no painel.
 4. Executar a [matriz de homologação de pagamentos](payments.md), inclusive entrega real de Webhook e conferência da conta recebedora.
@@ -59,6 +83,16 @@ Os testes de navegador verificam páginas essenciais, estados de configuração,
 Relatórios locais de ferramentas e capturas ficam em `.qa/` e `playwright-report/`, ignorados pelo Git. Este documento registra os resultados observados, sem incluir segredos ou dados pessoais.
 
 
+## Revalidação de 31/12/2026 — branch de homologação
+
+Atualizadas dependências transitivas compatíveis, sem `--force`, após quatro entradas de auditoria. Checkout limpo, Node 24: npm ci, lint, typecheck, 160 Vitest, build, 20 Playwright/Chromium (desktop e mobile) e auditorias completa e de produção com 0 vulnerabilidades reportadas. E2E em ambiente sem credenciais reais; não foi realizado novo pagamento externo nem alterada a produção. O CI remoto será acompanhado; o rollout financeiro real permanece separado até aprovação da campanha e critérios de ativação.
+
+
 ## Revalidação de 31/12/2026 — versão pública em configuração
 
 Na versão pública, atualizadas dependências transitivas compatíveis, sem `--force`, após cinco entradas da auditoria (duas críticas). Checkout limpo, Node 24: npm ci, lint, typecheck, 127 Vitest, build, 20 Playwright/Chromium (desktop e mobile) e auditorias completa e de produção com 0 vulnerabilidades reportadas. Nenhuma configuração financeira, campanha ou integração real foi modificada. A publicação mantém a aplicação em estado seguro de configuração; doações reais continuam pendentes de autorização e homologação dos dados reais.
+
+
+## Sincronização com pré-lançamento público — 31/12/2026
+
+Integrado à branch de homologação o modo de portfólio opt-in, preservando a consulta e as novas doações no ambiente isolado quando o modo não estiver habilitado. Checkout Node 24: lint, typecheck, 163 Vitest, build, 20 Playwright e auditoria com 0 vulnerabilidades reportadas. A flag está habilitada somente na produção pública em pré-lançamento; a homologação permanece separada. Nenhum pagamento real executado.

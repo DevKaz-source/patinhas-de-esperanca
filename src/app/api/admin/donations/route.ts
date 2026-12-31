@@ -44,12 +44,16 @@ export async function GET(request: Request) {
     await rateLimit(`donations-list:${user.id}`, 60, 60);
     const query = new URL(request.url).searchParams;
     const filters = filterSchema.parse(Object.fromEntries(query.entries()));
+    const liveMode = process.env.MERCADOPAGO_ENVIRONMENT === "production";
     let builder = supabase
       .from("donations")
       .select(
-        "id,live_mode,amount_cents,status,method,donor_email,donor_name,is_anonymous,created_at,payment_transactions(provider_payment_id,status,amount_cents,refunded_cents,fee_cents,net_cents,metadata)",
+        filters.format === "csv"
+          ? "id,live_mode,amount_cents,status,method,donor_email,donor_name,is_anonymous,created_at,payment_transactions(provider_payment_id)"
+          : "id,live_mode,amount_cents,status,method,donor_email,donor_name,is_anonymous,created_at,payment_transactions(provider_payment_id,status,amount_cents,refunded_cents,fee_cents,net_cents,metadata)",
         { count: "exact" },
       )
+      .eq("live_mode", liveMode)
       .order("created_at", { ascending: false });
     if (filters.status) builder = builder.eq("status", filters.status);
     if (filters.from)
@@ -96,7 +100,11 @@ export async function GET(request: Request) {
           action: "donations.export",
           entity_type: "donations",
           entity_id: `export:page:${filters.page + 1}`,
-          details: { count: rows.length, page: filters.page },
+          details: {
+            count: rows.length,
+            page: filters.page,
+            live_mode: liveMode,
+          },
         });
       if (auditError)
         throw new AppError(
