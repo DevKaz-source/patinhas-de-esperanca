@@ -1,3 +1,5 @@
+**Português (Brasil)** · [English](README.en.md)
+
 # Patinhas de Esperança
 
 Plataforma de arrecadação veterinária com Next.js App Router, TypeScript, Tailwind CSS, componentes no padrão shadcn/Radix, Motion, PostgreSQL/Supabase, autenticação administrativa, armazenamento privado e integração oficial Mercado Pago. Preparada para Vercel.
@@ -99,3 +101,7 @@ Não foi contratado serviço pago. Verifique os preços e a elegibilidade dos pl
 Uploads são limitados a 4 MiB por arquivo para respeitar o limite de corpo da função Vercel. O painel carrega até 500 itens editoriais de cada tipo; transações são paginadas. Reconciliação agendada processa até 100 doações por padrão, configurável entre 25 e 250, dentro do tempo da função; webhooks e consulta privada são os caminhos imediatos. Aumente a frequência do agendamento se o volume exigir. A documentação detalha esses limites e as verificações pendentes.
 
 Fontes oficiais: [Next.js](https://nextjs.org/docs), [Supabase](https://supabase.com/docs), [SDK Mercado Pago](https://github.com/mercadopago/sdk-nodejs), [limites Vercel](https://vercel.com/docs/functions/limitations), [Cron Vercel](https://vercel.com/docs/cron-jobs/manage-cron-jobs), [planos Supabase](https://supabase.com/pricing).
+
+
+---
+Projeto de portfólio · **Voiden**. Esta branch destina-se à homologação: a integração Orders foi validada em ambiente de teste, sem cobrança real. A ativação de uma campanha real depende de autorização e dos dados verdadeiros. Consulte [homologação Orders](docs/mercado-pago-orders-preview.md).
