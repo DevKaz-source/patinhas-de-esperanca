@@ -3,6 +3,7 @@ import { cache } from "react";
 import { createPublicSupabase } from "@/lib/supabase/public";
 import type { Campaign, PublicCampaignData } from "@/lib/types";
 import { readPageCopy } from "@/lib/site-copy";
+import { isPortfolioMode } from "@/lib/publication-mode";
 
 export const emptyCampaign: Campaign = {
   id: "",
@@ -51,6 +52,8 @@ const emptyData: PublicCampaignData = {
 
 export const getPublicCampaign = cache(
   async (): Promise<PublicCampaignData> => {
+    // A prelaunch portfolio never queries a real campaign or invents totals.
+    if (isPortfolioMode()) return emptyData;
     if (
       !process.env.NEXT_PUBLIC_SUPABASE_URL ||
       !(
