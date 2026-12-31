@@ -81,3 +81,8 @@ Os testes de navegador verificam páginas essenciais, estados de configuração,
 7. Concluir o [checklist de publicação](deploy.md), ativar a campanha e então divulgar.
 
 Relatórios locais de ferramentas e capturas ficam em `.qa/` e `playwright-report/`, ignorados pelo Git. Este documento registra os resultados observados, sem incluir segredos ou dados pessoais.
+
+
+## Revalidação de 31/12/2026 — branch de homologação
+
+Atualizadas dependências transitivas compatíveis, sem `--force`, após quatro entradas de auditoria. Checkout limpo, Node 24: npm ci, lint, typecheck, 160 Vitest, build, 20 Playwright/Chromium (desktop e mobile) e auditorias completa e de produção com 0 vulnerabilidades reportadas. E2E em ambiente sem credenciais reais; não foi realizado novo pagamento externo nem alterada a produção. O CI remoto será acompanhado; o rollout financeiro real permanece separado até aprovação da campanha e critérios de ativação.
