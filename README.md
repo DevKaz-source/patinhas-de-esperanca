@@ -105,3 +105,7 @@ Fontes oficiais: [Next.js](https://nextjs.org/docs), [Supabase](https://supabase
 
 ---
 Projeto de portfólio · **Voiden**. A versão publicada não deve ser interpretada como campanha real habilitada.
+
+## Modo de portfólio (pré-lançamento)
+
+Quando `PUBLIC_CAMPAIGN_MODE=portfolio` estiver configurado no ambiente publicado, o site exibe a campanha em preparação sem consultar dados públicos do banco e o POST de criação de doação retorna 503 antes de qualquer chamada financeira. O ambiente Preview de homologação continua independente. A remoção desse modo e a ativação de uma campanha real exigem configuração e autorização específicas; webhooks e acompanhamento de doações existentes não são alterados por esse controle.
