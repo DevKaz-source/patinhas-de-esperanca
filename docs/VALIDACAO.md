@@ -57,3 +57,8 @@ Os testes de navegador verificam páginas essenciais, estados de configuração,
 7. Concluir o [checklist de publicação](deploy.md), ativar a campanha e então divulgar.
 
 Relatórios locais de ferramentas e capturas ficam em `.qa/` e `playwright-report/`, ignorados pelo Git. Este documento registra os resultados observados, sem incluir segredos ou dados pessoais.
+
+
+## Revalidação de 31/12/2026 — versão pública em configuração
+
+Na versão pública, atualizadas dependências transitivas compatíveis, sem `--force`, após cinco entradas da auditoria (duas críticas). Checkout limpo, Node 24: npm ci, lint, typecheck, 127 Vitest, build, 20 Playwright/Chromium (desktop e mobile) e auditorias completa e de produção com 0 vulnerabilidades reportadas. Nenhuma configuração financeira, campanha ou integração real foi modificada. A publicação mantém a aplicação em estado seguro de configuração; doações reais continuam pendentes de autorização e homologação dos dados reais.
