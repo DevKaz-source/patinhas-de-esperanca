@@ -105,3 +105,7 @@ Fontes oficiais: [Next.js](https://nextjs.org/docs), [Supabase](https://supabase
 
 ---
 Projeto de portfólio · **Voiden**. Esta branch destina-se à homologação: a integração Orders foi validada em ambiente de teste, sem cobrança real. A ativação de uma campanha real depende de autorização e dos dados verdadeiros. Consulte [homologação Orders](docs/mercado-pago-orders-preview.md).
+
+## Modo de portfólio (pré-lançamento)
+
+Quando `PUBLIC_CAMPAIGN_MODE=portfolio` estiver configurado no ambiente publicado, o site exibe a campanha em preparação sem consultar dados públicos do banco e o POST de criação de doação retorna 503 antes de qualquer chamada financeira. O ambiente Preview de homologação continua independente. A remoção desse modo e a ativação de uma campanha real exigem configuração e autorização específicas; webhooks e acompanhamento de doações existentes não são alterados por esse controle.

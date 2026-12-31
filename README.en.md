@@ -103,3 +103,7 @@ No paid service was contracted for the original delivery. Verify pricing and pla
 Uploads are limited to 4 MiB per file for Vercel function-body constraints. The admin panel loads up to 500 items per editorial content type; transactions use pagination. Scheduled reconciliation processes 100 donations by default, configurable from 25 to 250 subject to function duration; webhooks and private tracking are immediate paths. Increase reconciliation frequency if operational volume requires it. The supporting documentation describes these limits and pending verification.
 
 Official references: [Next.js](https://nextjs.org/docs), [Supabase](https://supabase.com/docs), [Mercado Pago SDK](https://github.com/mercadopago/sdk-nodejs), [Vercel limits](https://vercel.com/docs/functions/limitations), [Vercel Cron](https://vercel.com/docs/cron-jobs/manage-cron-jobs), [Supabase pricing](https://supabase.com/pricing).
+
+## Portfolio mode (prelaunch)
+
+When `PUBLIC_CAMPAIGN_MODE=portfolio` is configured on the published environment, the site presents a campaign in preparation without querying public campaign data, and the donation-creation POST returns 503 before any financial call. The isolated validation Preview remains independent. Removing this mode and enabling a real campaign require separate configuration and authorization. Existing-payment webhooks and tracking are unchanged by this switch.

@@ -91,3 +91,8 @@ Atualizadas dependências transitivas compatíveis, sem `--force`, após quatro 
 ## Revalidação de 31/12/2026 — versão pública em configuração
 
 Na versão pública, atualizadas dependências transitivas compatíveis, sem `--force`, após cinco entradas da auditoria (duas críticas). Checkout limpo, Node 24: npm ci, lint, typecheck, 127 Vitest, build, 20 Playwright/Chromium (desktop e mobile) e auditorias completa e de produção com 0 vulnerabilidades reportadas. Nenhuma configuração financeira, campanha ou integração real foi modificada. A publicação mantém a aplicação em estado seguro de configuração; doações reais continuam pendentes de autorização e homologação dos dados reais.
+
+
+## Sincronização com pré-lançamento público — 31/12/2026
+
+Integrado à branch de homologação o modo de portfólio opt-in, preservando a consulta e as novas doações no ambiente isolado quando o modo não estiver habilitado. Checkout Node 24: lint, typecheck, 163 Vitest, build, 20 Playwright e auditoria com 0 vulnerabilidades reportadas. A flag está habilitada somente na produção pública em pré-lançamento; a homologação permanece separada. Nenhum pagamento real executado.
